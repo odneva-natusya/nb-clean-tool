@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "${script_dir}/.." && pwd)"
+
+# shellcheck source=../lib/nb_clean.sh
+source "${repo_root}/lib/nb_clean.sh"
+
+dry_run=0
+paths=()
+
+while (($# > 0)); do
+  case "$1" in
+    -n|--dry-run)
+      dry_run=1
+      shift
+      ;;
+    -h|--help)
+      nb_usage
+      exit 0
+      ;;
+    --)
+      shift
+      while (($# > 0)); do
+        paths+=("$1")
+        shift
+      done
+      ;;
+    -*)
+      echo "unknown option: $1" >&2
+      nb_usage >&2
+      exit 2
+      ;;
+    *)
+      paths+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if ((${#paths[@]} == 0)); then
+  nb_usage >&2
+  exit 2
+fi
+
+nb_require_python
+
+files=()
+for path in "${paths[@]}"; do
+  if [[ -d "$path" ]]; then
+    while IFS= read -r -d '' file; do
+      files+=("$file")
+    done < <(find "$path" -type f -name '*.ipynb' -print0)
+  elif [[ -f "$path" ]]; then
+    files+=("$path")
+  else
+    echo "not found: $path" >&2
+    exit 1
+  fi
+done
+
+if ((${#files[@]} == 0)); then
+  echo 'no notebooks found'
+  exit 0
+fi
+
+helper="${repo_root}/lib/strip_outputs.py"
+if ((dry_run)); then
+  python3 "$helper" --dry-run "${files[@]}"
+else
+  python3 "$helper" "${files[@]}"
+fi
